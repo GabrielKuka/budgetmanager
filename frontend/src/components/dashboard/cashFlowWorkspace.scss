@@ -16,6 +16,7 @@
   grid-column: 1;
   grid-row: 1;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   width: 100%;
   max-width: none;
@@ -216,6 +217,12 @@
   :is(.incomes-wrapper__sidebar, .expenses-wrapper__sidebar) .summary {
     grid-column: span 2;
   }
+  .transfers-wrapper__sidebar {
+    align-items: stretch;
+  }
+  .transfers-wrapper__sidebar .net-flow-card {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 900px) {
   :is(.incomes-wrapper, .expenses-wrapper, .transfers-wrapper) {
@@ -374,9 +381,6 @@
     > :nth-child(-n + 2) {
     display: none;
   }
-  .transfers-wrapper__transfers-list > .header > :nth-child(5) {
-    display: none;
-  }
   :is(
       .incomes-wrapper__incomes-list,
       .expenses-wrapper__expenses-list,
@@ -395,6 +399,8 @@
     )
     > :is(.incomes, .expenses, .transfers) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
     gap: 10px;
     padding: 0;
   }
