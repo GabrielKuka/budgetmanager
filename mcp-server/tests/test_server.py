@@ -1,8 +1,16 @@
 import unittest
+from datetime import date
+from unittest.mock import AsyncMock, patch
 
 from fastmcp import Client
+import httpx
 
 from budgetmanager_mcp.auth import backend_auth_headers
+from budgetmanager_mcp.backend_client import (
+    fetch_transactions,
+    resolve_transaction_dates,
+)
+from budgetmanager_mcp.config import Settings
 from budgetmanager_mcp.server import mcp
 
 
@@ -18,11 +26,150 @@ class BackendAuthTests(unittest.TestCase):
             backend_auth_headers(None)
 
 
+class TransactionDateTests(unittest.TestCase):
+    def test_defaults_to_current_month_to_date(self) -> None:
+        today = date(2026, 12, 11)
+        self.assertEqual(
+            resolve_transaction_dates(None, None, today=today),
+            (date(2026, 12, 1), today),
+        )
+
+    def test_preserves_one_sided_date_ranges(self) -> None:
+        from_date = date(2026, 1, 5)
+        to_date = date(2026, 1, 20)
+        self.assertEqual(
+            resolve_transaction_dates(from_date, None),
+            (from_date, None),
+        )
+        self.assertEqual(
+            resolve_transaction_dates(None, to_date),
+            (None, to_date),
+        )
+
+    def test_rejects_reversed_date_range(self) -> None:
+        with self.assertRaisesRegex(ValueError, "cannot be after"):
+            resolve_transaction_dates(date(2026, 2, 1), date(2026, 1, 31))
+
+
+class BackendClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fetches_transactions_with_auth_and_filters(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(
+                request.url.path, "/transactions/get_transactions"
+            )
+            self.assertEqual(
+                request.headers["Authorization"], "Token test-token"
+            )
+            self.assertEqual(request.url.params["from_date"], "2026-12-01")
+            self.assertEqual(request.url.params["to_date"], "2026-12-11")
+            self.assertEqual(request.url.params["include_drafts"], "false")
+            return httpx.Response(200, json={"expenses": []})
+
+        result = await fetch_transactions(
+            settings,
+            date(2026, 12, 1),
+            date(2026, 12, 11),
+            transport=httpx.MockTransport(handler),
+        )
+        self.assertEqual(result, {"expenses": []})
+
+    async def test_can_include_drafts(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.params["include_drafts"], "true")
+            return httpx.Response(200, json={"expenses": []})
+
+        result = await fetch_transactions(
+            settings,
+            None,
+            None,
+            include_drafts=True,
+            transport=httpx.MockTransport(handler),
+        )
+        self.assertEqual(result, {"expenses": []})
+
+    async def test_surfaces_backend_error(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+        transport = httpx.MockTransport(
+            lambda request: httpx.Response(
+                400,
+                json={"error": "Invalid from_date format."},
+            )
+        )
+
+        with self.assertRaisesRegex(
+            RuntimeError, "HTTP 400: Invalid from_date format"
+        ):
+            await fetch_transactions(
+                settings,
+                date(2026, 12, 1),
+                None,
+                transport=transport,
+            )
+
+
 class DummyToolTests(unittest.IsolatedAsyncioTestCase):
-    async def test_ping_is_the_only_tool_and_responds(self) -> None:
+    async def test_get_transactions_exposes_dates_and_drafts(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+        fetch_mock = AsyncMock(return_value={"expenses": []})
+
+        with (
+            patch(
+                "budgetmanager_mcp.server.load_settings",
+                return_value=settings,
+            ),
+            patch(
+                "budgetmanager_mcp.server.fetch_transactions",
+                fetch_mock,
+            ),
+        ):
+            async with Client(mcp) as client:
+                await client.call_tool(
+                    "get_transactions",
+                    {
+                        "from_date": "2026-12-01",
+                        "to_date": "2026-12-11",
+                        "include_drafts": True,
+                    },
+                )
+
+        fetch_mock.assert_awaited_once_with(
+            settings,
+            date(2026, 12, 1),
+            date(2026, 12, 11),
+            True,
+        )
+
+    async def test_tools_are_registered_and_ping_responds(self) -> None:
         async with Client(mcp) as client:
             tools = await client.list_tools()
-            self.assertEqual([tool.name for tool in tools], ["ping"])
+            self.assertCountEqual(
+                [tool.name for tool in tools],
+                ["get_transactions", "ping"],
+            )
 
             result = await client.call_tool("ping")
             self.assertEqual(

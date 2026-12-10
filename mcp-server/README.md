@@ -1,7 +1,8 @@
 # BudgetManager MCP Server
 
-A FastMCP server for BudgetManager. The initial `ping` tool is a standalone
-smoke test; it does not call the backend.
+A FastMCP server for read-only access to BudgetManager. The `ping` tool is a
+standalone smoke test; `get_transactions` fetches transactions from the
+BudgetManager backend.
 
 ## Run with Docker Compose
 
@@ -27,8 +28,21 @@ To configure the same route on another host, first inspect existing routes with
 sudo tailscale serve --bg --https=8443 8003
 ```
 
-The MCP service joins the Compose network as `mcp`; future backend requests can
-use `http://backend:8001`. No backend requests are made by the current tool.
+The MCP service joins the Compose network as `mcp` and reaches the backend at
+`http://backend:8001` by default.
+
+## Transactions tool
+
+`get_transactions` calls the backend's `GET /transactions/get_transactions`
+endpoint. It accepts optional inclusive `from_date` and `to_date` values in
+`YYYY-MM-DD` format, plus `include_drafts` (default `false`). If both dates are
+omitted, it requests the current UTC month-to-date. If one date is supplied,
+the other bound remains open, matching the backend endpoint's behavior.
+
+The tool returns the backend response grouped into incomes, expenses,
+transfers, buys, and sells. It does not add transaction-type, category, or
+column filters, and the endpoint returns all matching transactions without
+pagination.
 
 ## Open WebUI integration
 
@@ -49,14 +63,14 @@ network must already exist before starting the bridge.
 
 ## Backend authentication configuration
 
-From the repository root, copy `mcp-server/.env.example` to `.env` if you want
-to configure backend settings for future tools. `BUDGETMANAGER_API_TOKEN` is the
-BudgetManager user's DRF token. The existing root `.gitignore` ignores `.env`.
-The token is optional until backend integration is added; do not commit it or
-log it.
+From the repository root, copy `mcp-server/.env.example` to `.env` and set
+`BUDGETMANAGER_API_TOKEN` to the BudgetManager user's DRF token. The existing
+root `.gitignore` ignores `.env`. The token is required for `get_transactions`;
+do not commit it or log it.
 
 `budgetmanager_mcp.auth.backend_auth_headers` creates the DRF token header and
-raises an error if no token is configured. It is not used by the dummy tool.
+raises an error if no token is configured. The `ping` tool does not require the
+backend token.
 
 Inbound MCP access is not separately authenticated in this initial version;
 it relies on Tailscale Serve and tailnet access controls.
@@ -68,5 +82,5 @@ uv sync
 uv run python -m unittest discover -s tests
 ```
 
-The tests exercise the dummy tool over an in-memory MCP connection and verify
-the future backend authorization header helper.
+The tests exercise the MCP tool catalog, date-range defaults, backend request,
+and authorization-header behavior.

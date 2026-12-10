@@ -6,6 +6,7 @@ pool:
 
 variables:
   dockerComposeFile: "docker-compose.yml"
+  # Define BUDGETMANAGER_API_TOKEN as a secret variable in Azure DevOps.
 
 stages:
   - stage: CheckCode
@@ -60,6 +61,11 @@ stages:
         steps:
           - script: |
               set -euo pipefail
+              if ! [[ "${BUDGETMANAGER_API_TOKEN:-}" =~ ^[[:xdigit:]]{40}$ ]]; then
+                echo "BUDGETMANAGER_API_TOKEN must be set as a secret Azure DevOps variable containing a valid DRF token."
+                exit 1
+              fi
+
               echo "Building and starting Compose services..."
               docker-compose -f $(dockerComposeFile) -p budgetmanager up -d --build
 
@@ -68,13 +74,17 @@ stages:
 
               echo "Waiting for Open WebUI to reach the bridge..."
               for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-                if docker exec open-webui curl --fail --silent --show-error --max-time 5 \
-                  http://budgetmanager-mcp-openapi-bridge:8000/openapi.json \
-                  | grep -Fq '"operationId":"tool_ping_post"'; then
-                  break
+                if openapi_json=$(docker exec open-webui curl --fail --silent --show-error --max-time 5 \
+                  http://budgetmanager-mcp-openapi-bridge:8000/openapi.json); then
+                  if printf '%s' "$openapi_json" \
+                    | grep -Fq '"operationId":"tool_ping_post"' \
+                    && printf '%s' "$openapi_json" \
+                    | grep -Fq '"operationId":"tool_get_transactions_post"'; then
+                    break
+                  fi
                 fi
                 if [ "$attempt" -eq 15 ]; then
-                  echo "OpenAPI bridge did not expose the ping tool."
+                  echo "OpenAPI bridge did not expose the expected MCP tools."
                   exit 1
                 fi
                 sleep 2
@@ -87,8 +97,18 @@ stages:
                 --data '{}' \
                 http://budgetmanager-mcp-openapi-bridge:8000/ping \
                 | grep -Fqx '"BudgetManager MCP server is running."'
+
+              echo "Checking authenticated get_transactions call..."
+              docker exec open-webui curl --fail --silent --show-error --max-time 30 \
+                --request POST \
+                --header "Content-Type: application/json" \
+                --data '{}' \
+                http://budgetmanager-mcp-openapi-bridge:8000/get_transactions \
+                > /dev/null
               echo "MCP deployment verification succeeded."
             displayName: "Deploy and verify MCP bridge"
+            env:
+              BUDGETMANAGER_API_TOKEN: $(BUDGETMANAGER_API_TOKEN)
 
   - stage: Cleanup
     jobs:
