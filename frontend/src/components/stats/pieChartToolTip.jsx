@@ -1,4 +1,4 @@
-import { React } from "react";
+import React from "react";
 
 const PieChartToolTip = ({ active, payload }) => {
   if (active && payload && payload.length) {
