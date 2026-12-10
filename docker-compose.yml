@@ -29,6 +29,38 @@ services:
       - budget_network
       - proxy
 
+  mcp:
+    build:
+      context: ./mcp-server
+    container_name: budgetmanager_mcp
+    restart: always
+    environment:
+      BUDGETMANAGER_API_BASE_URL: ${BUDGETMANAGER_API_BASE_URL:-http://backend:8001}
+      BUDGETMANAGER_API_TOKEN: ${BUDGETMANAGER_API_TOKEN:-}
+    ports:
+      - "127.0.0.1:8003:8003"
+    networks:
+      - budget_network
+
+  mcp-openapi-bridge:
+    image: ghcr.io/open-webui/mcpo:0.0.22
+    container_name: budgetmanager_mcp_openapi_bridge
+    restart: always
+    depends_on:
+      - mcp
+    command:
+      - --port
+      - "8000"
+      - --server-type
+      - streamable-http
+      - --
+      - http://mcp:8003/mcp
+    networks:
+      budget_network: {}
+      open_webui:
+        aliases:
+          - budgetmanager-mcp-openapi-bridge
+
 volumes:
   budgetdb:
 
@@ -37,3 +69,6 @@ networks:
     driver: bridge
   proxy:
     external: true
+  open_webui:
+    external: true
+    name: open_webui_default

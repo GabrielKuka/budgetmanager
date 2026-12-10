@@ -1,0 +1,1 @@
+"""BudgetManager MCP server package."""

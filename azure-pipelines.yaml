@@ -54,14 +54,41 @@ stages:
             continueOnError: false
 
       - job: StartContainers
-        displayName: "Start New Containers (frontend & backend)"
+        displayName: "Start and Verify Containers"
         dependsOn: StopContainers
         condition: succeeded('StopContainers')
         steps:
           - script: |
-              echo "Building and starting new containers..."
+              set -euo pipefail
+              echo "Building and starting Compose services..."
               docker-compose -f $(dockerComposeFile) -p budgetmanager up -d --build
-            displayName: "Run docker-compose up"
+
+              echo "Restarting the MCP OpenAPI bridge..."
+              docker-compose -f $(dockerComposeFile) -p budgetmanager restart mcp-openapi-bridge
+
+              echo "Waiting for Open WebUI to reach the bridge..."
+              for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+                if docker exec open-webui curl --fail --silent --show-error --max-time 5 \
+                  http://budgetmanager-mcp-openapi-bridge:8000/openapi.json \
+                  | grep -Fq '"operationId":"tool_ping_post"'; then
+                  break
+                fi
+                if [ "$attempt" -eq 15 ]; then
+                  echo "OpenAPI bridge did not expose the ping tool."
+                  exit 1
+                fi
+                sleep 2
+              done
+
+              echo "Calling the MCP ping tool through the OpenAPI bridge..."
+              docker exec open-webui curl --fail --silent --show-error --max-time 10 \
+                --request POST \
+                --header "Content-Type: application/json" \
+                --data '{}' \
+                http://budgetmanager-mcp-openapi-bridge:8000/ping \
+                | grep -Fqx '"BudgetManager MCP server is running."'
+              echo "MCP deployment verification succeeded."
+            displayName: "Deploy and verify MCP bridge"
 
   - stage: Cleanup
     jobs:
