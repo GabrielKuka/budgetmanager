@@ -2,12 +2,14 @@ from fastmcp import FastMCP
 
 from .config import load_settings
 from .constants import MCP_PATH, SERVER_NAME
+from .tools.convert_currency import convert_currency
 from .tools.get_categories import get_categories
 from .tools.get_transactions import get_transactions
 from .tools.ping import ping
 
 mcp = FastMCP(SERVER_NAME)
 mcp.tool(ping)
+mcp.tool(convert_currency)
 mcp.tool(get_categories)
 mcp.tool(get_transactions)
 

@@ -56,6 +56,14 @@ Its `transaction_type` parameter accepts `expense` or `income` and defaults to
 type, ordered alphabetically. Use a returned ID when specifying a category in
 a transaction workflow.
 
+## Currency conversion tool
+
+`convert_currency` converts a one-off amount between supported currencies
+using the latest available exchange rate. It accepts `amount`, `from_currency`,
+and `to_currency`; currency codes are limited to `USD`, `EUR`, `GBP`, `BGN`,
+`ALL`, and `CHF`. It does not accept a historical date. For transaction-date
+conversions, use `get_transactions` with `reporting_currency`.
+
 ## Open WebUI integration
 
 The `mcp-openapi-bridge` service runs MCPO and translates the MCP tool interface
@@ -78,8 +86,8 @@ network must already exist before starting the bridge.
 From the repository root, copy `mcp-server/.env.example` to `.env` and set
 `BUDGETMANAGER_API_TOKEN` to the BudgetManager user's DRF token. The existing
 root `.gitignore` ignores `.env`. The token is required for backend-backed
-tools such as `get_transactions` and `get_categories`; do not commit it or log
-it.
+tools such as `get_transactions`, `get_categories`, and `convert_currency`; do
+not commit it or log it.
 
 `budgetmanager_mcp.auth.backend_auth_headers` creates the DRF token header and
 raises an error if no token is configured. The `ping` tool does not require the

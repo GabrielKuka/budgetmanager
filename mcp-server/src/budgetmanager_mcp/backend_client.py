@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any, Literal
 
 import httpx
@@ -8,7 +9,8 @@ from .config import Settings
 
 REQUEST_TIMEOUT_SECONDS = 10.0
 TRANSACTIONS_PATH = "/transactions/get_transactions"
-ReportingCurrency = Literal["USD", "EUR", "GBP", "BGN", "ALL", "CHF"]
+CurrencyCode = Literal["USD", "EUR", "GBP", "BGN", "ALL", "CHF"]
+CURRENCY_CONVERT_PATH = "/currencies/convert"
 CATEGORY_PATHS = {
     "income": "/transactions/incomecategories",
     "expense": "/transactions/expensecategories",
@@ -37,7 +39,7 @@ async def fetch_transactions(
     from_date: date | None,
     to_date: date | None,
     include_drafts: bool = False,
-    reporting_currency: ReportingCurrency = "EUR",
+    reporting_currency: CurrencyCode = "EUR",
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
@@ -78,6 +80,28 @@ async def fetch_categories(
     if not isinstance(payload, list) or not all(
         isinstance(category, dict) for category in payload
     ):
+        raise RuntimeError(
+            "BudgetManager backend returned an unexpected response format."
+        )
+
+    return payload
+
+
+async def fetch_currency_conversion(
+    settings: Settings,
+    amount: Decimal,
+    from_currency: CurrencyCode,
+    to_currency: CurrencyCode,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    path = f"{CURRENCY_CONVERT_PATH}/{from_currency}/{to_currency}/{amount}"
+    payload = await _get_backend_json(
+        settings,
+        path,
+        transport=transport,
+    )
+    if not isinstance(payload, dict):
         raise RuntimeError(
             "BudgetManager backend returned an unexpected response format."
         )

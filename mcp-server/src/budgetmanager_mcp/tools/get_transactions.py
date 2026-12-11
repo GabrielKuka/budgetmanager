@@ -2,7 +2,7 @@ from datetime import date
 from typing import Any
 
 from ..backend_client import (
-    ReportingCurrency,
+    CurrencyCode,
     fetch_transactions,
     resolve_transaction_dates,
 )
@@ -13,7 +13,7 @@ async def get_transactions(
     from_date: date | None = None,
     to_date: date | None = None,
     include_drafts: bool = False,
-    reporting_currency: ReportingCurrency = "EUR",
+    reporting_currency: CurrencyCode = "EUR",
 ) -> dict[str, Any]:
     """Fetch BudgetManager transactions, optionally filtered by inclusive dates.
 

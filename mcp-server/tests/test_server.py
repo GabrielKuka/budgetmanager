@@ -1,5 +1,6 @@
 import unittest
 from datetime import date
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 from fastmcp import Client
@@ -8,6 +9,7 @@ import httpx
 
 from budgetmanager_mcp.auth import backend_auth_headers
 from budgetmanager_mcp.backend_client import (
+    fetch_currency_conversion,
     fetch_transactions,
     resolve_transaction_dates,
 )
@@ -53,6 +55,40 @@ class TransactionDateTests(unittest.TestCase):
 
 
 class BackendClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_converts_currency_using_backend_endpoint(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(
+                request.url.path,
+                "/currencies/convert/USD/EUR/100.50",
+            )
+            self.assertEqual(
+                request.headers["Authorization"], "Token test-token"
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "base_code": "USD",
+                    "target_code": "EUR",
+                    "conversion_result": 92.0,
+                },
+            )
+
+        result = await fetch_currency_conversion(
+            settings,
+            Decimal("100.50"),
+            "USD",
+            "EUR",
+            transport=httpx.MockTransport(handler),
+        )
+        self.assertEqual(result["conversion_result"], 92.0)
+
     async def test_fetches_transactions_with_auth_and_filters(self) -> None:
         settings = Settings(
             server_host="127.0.0.1",
@@ -130,6 +166,72 @@ class BackendClientTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DummyToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_currency_conversion_tool_forwards_arguments(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+        conversion_mock = AsyncMock(
+            return_value={
+                "base_code": "USD",
+                "target_code": "EUR",
+                "conversion_result": 92.0,
+            }
+        )
+
+        with (
+            patch(
+                "budgetmanager_mcp.tools.convert_currency.load_settings",
+                return_value=settings,
+            ),
+            patch(
+                "budgetmanager_mcp.tools.convert_currency.fetch_currency_conversion",
+                conversion_mock,
+            ),
+        ):
+            async with Client(mcp) as client:
+                await client.call_tool(
+                    "convert_currency",
+                    {
+                        "amount": 100.5,
+                        "from_currency": "USD",
+                        "to_currency": "EUR",
+                    },
+                )
+
+        conversion_mock.assert_awaited_once_with(
+            settings,
+            Decimal("100.5"),
+            "USD",
+            "EUR",
+        )
+
+    async def test_currency_conversion_tool_exposes_supported_currencies(
+        self,
+    ) -> None:
+        async with Client(mcp) as client:
+            tools = await client.list_tools()
+            tool = next(
+                tool for tool in tools if tool.name == "convert_currency"
+            )
+            for name in ("from_currency", "to_currency"):
+                self.assertCountEqual(
+                    tool.inputSchema["properties"][name]["enum"],
+                    ["USD", "EUR", "GBP", "BGN", "ALL", "CHF"],
+                )
+
+            with self.assertRaisesRegex(ToolError, "Input should be"):
+                await client.call_tool(
+                    "convert_currency",
+                    {
+                        "amount": 100,
+                        "from_currency": "JPY",
+                        "to_currency": "EUR",
+                    },
+                )
+
     async def test_get_transactions_exposes_dates_and_drafts(self) -> None:
         settings = Settings(
             server_host="127.0.0.1",
@@ -197,7 +299,12 @@ class DummyToolTests(unittest.IsolatedAsyncioTestCase):
             tools = await client.list_tools()
             self.assertCountEqual(
                 [tool.name for tool in tools],
-                ["get_categories", "get_transactions", "ping"],
+                [
+                    "convert_currency",
+                    "get_categories",
+                    "get_transactions",
+                    "ping",
+                ],
             )
 
             result = await client.call_tool("ping")
