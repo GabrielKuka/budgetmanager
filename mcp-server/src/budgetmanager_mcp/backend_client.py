@@ -1,5 +1,5 @@
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -8,6 +8,11 @@ from .config import Settings
 
 REQUEST_TIMEOUT_SECONDS = 10.0
 TRANSACTIONS_PATH = "/transactions/get_transactions"
+ReportingCurrency = Literal["USD", "EUR", "GBP", "BGN", "ALL", "CHF"]
+CATEGORY_PATHS = {
+    "income": "/transactions/incomecategories",
+    "expense": "/transactions/expensecategories",
+}
 
 
 def resolve_transaction_dates(
@@ -32,16 +37,62 @@ async def fetch_transactions(
     from_date: date | None,
     to_date: date | None,
     include_drafts: bool = False,
+    reporting_currency: ReportingCurrency = "EUR",
     *,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
-    params: dict[str, str | bool] = {"include_drafts": include_drafts}
+    params: dict[str, str | bool] = {
+        "include_drafts": include_drafts,
+        "currency": reporting_currency,
+    }
     if from_date is not None:
         params["from_date"] = from_date.isoformat()
     if to_date is not None:
         params["to_date"] = to_date.isoformat()
 
-    url = f"{settings.backend_api_base_url}{TRANSACTIONS_PATH}"
+    payload = await _get_backend_json(
+        settings,
+        TRANSACTIONS_PATH,
+        params=params,
+        transport=transport,
+    )
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            "BudgetManager backend returned an unexpected response format."
+        )
+
+    return payload
+
+
+async def fetch_categories(
+    settings: Settings,
+    transaction_type: Literal["expense", "income"],
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[dict[str, Any]]:
+    payload = await _get_backend_json(
+        settings,
+        CATEGORY_PATHS[transaction_type],
+        transport=transport,
+    )
+    if not isinstance(payload, list) or not all(
+        isinstance(category, dict) for category in payload
+    ):
+        raise RuntimeError(
+            "BudgetManager backend returned an unexpected response format."
+        )
+
+    return payload
+
+
+async def _get_backend_json(
+    settings: Settings,
+    path: str,
+    *,
+    params: dict[str, str | bool] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Any:
+    url = f"{settings.backend_api_base_url}{path}"
     try:
         async with httpx.AsyncClient(
             timeout=REQUEST_TIMEOUT_SECONDS,
@@ -82,10 +133,5 @@ async def fetch_transactions(
         raise RuntimeError(
             "BudgetManager backend returned invalid JSON."
         ) from error
-
-    if not isinstance(payload, dict):
-        raise RuntimeError(
-            "BudgetManager backend returned an unexpected response format."
-        )
 
     return payload

@@ -3,6 +3,7 @@ from datetime import date
 from unittest.mock import AsyncMock, patch
 
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 import httpx
 
 from budgetmanager_mcp.auth import backend_auth_headers
@@ -70,6 +71,7 @@ class BackendClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request.url.params["from_date"], "2026-12-01")
             self.assertEqual(request.url.params["to_date"], "2026-12-11")
             self.assertEqual(request.url.params["include_drafts"], "false")
+            self.assertEqual(request.url.params["currency"], "EUR")
             return httpx.Response(200, json={"expenses": []})
 
         result = await fetch_transactions(
@@ -90,6 +92,7 @@ class BackendClientTests(unittest.IsolatedAsyncioTestCase):
 
         def handler(request: httpx.Request) -> httpx.Response:
             self.assertEqual(request.url.params["include_drafts"], "true")
+            self.assertEqual(request.url.params["currency"], "EUR")
             return httpx.Response(200, json={"expenses": []})
 
         result = await fetch_transactions(
@@ -138,11 +141,11 @@ class DummyToolTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch(
-                "budgetmanager_mcp.server.load_settings",
+                "budgetmanager_mcp.tools.get_transactions.load_settings",
                 return_value=settings,
             ),
             patch(
-                "budgetmanager_mcp.server.fetch_transactions",
+                "budgetmanager_mcp.tools.get_transactions.fetch_transactions",
                 fetch_mock,
             ),
         ):
@@ -153,6 +156,7 @@ class DummyToolTests(unittest.IsolatedAsyncioTestCase):
                         "from_date": "2026-12-01",
                         "to_date": "2026-12-11",
                         "include_drafts": True,
+                        "reporting_currency": "USD",
                     },
                 )
 
@@ -161,14 +165,39 @@ class DummyToolTests(unittest.IsolatedAsyncioTestCase):
             date(2026, 12, 1),
             date(2026, 12, 11),
             True,
+            reporting_currency="USD",
         )
+
+    async def test_get_transactions_currency_defaults_and_is_constrained(
+        self,
+    ) -> None:
+        async with Client(mcp) as client:
+            tool = next(
+                tool
+                for tool in await client.list_tools()
+                if tool.name == "get_transactions"
+            )
+            currency_schema = tool.inputSchema["properties"][
+                "reporting_currency"
+            ]
+            self.assertEqual(currency_schema["default"], "EUR")
+            self.assertCountEqual(
+                currency_schema["enum"],
+                ["USD", "EUR", "GBP", "BGN", "ALL", "CHF"],
+            )
+
+            with self.assertRaisesRegex(ToolError, "Input should be"):
+                await client.call_tool(
+                    "get_transactions",
+                    {"reporting_currency": "JPY"},
+                )
 
     async def test_tools_are_registered_and_ping_responds(self) -> None:
         async with Client(mcp) as client:
             tools = await client.list_tools()
             self.assertCountEqual(
                 [tool.name for tool in tools],
-                ["get_transactions", "ping"],
+                ["get_categories", "get_transactions", "ping"],
             )
 
             result = await client.call_tool("ping")

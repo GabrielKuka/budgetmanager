@@ -1,8 +1,8 @@
 # BudgetManager MCP Server
 
 A FastMCP server for read-only access to BudgetManager. The `ping` tool is a
-standalone smoke test; `get_transactions` fetches transactions from the
-BudgetManager backend.
+standalone smoke test; `get_categories` and `get_transactions` fetch data from
+the BudgetManager backend.
 
 ## Run with Docker Compose
 
@@ -35,14 +35,26 @@ The MCP service joins the Compose network as `mcp` and reaches the backend at
 
 `get_transactions` calls the backend's `GET /transactions/get_transactions`
 endpoint. It accepts optional inclusive `from_date` and `to_date` values in
-`YYYY-MM-DD` format, plus `include_drafts` (default `false`). If both dates are
-omitted, it requests the current UTC month-to-date. If one date is supplied,
-the other bound remains open, matching the backend endpoint's behavior.
+`YYYY-MM-DD` format, `include_drafts` (default `false`), and
+`reporting_currency` (default `EUR`; allowed values: `USD`, `EUR`, `GBP`, `BGN`,
+`ALL`, and `CHF`). If both dates are omitted, it requests the current UTC
+month-to-date. If one date is supplied, the other bound remains open, matching
+the backend endpoint's behavior.
 
 The tool returns the backend response grouped into incomes, expenses,
-transfers, buys, and sells. It does not add transaction-type, category, or
-column filters, and the endpoint returns all matching transactions without
-pagination.
+transfers, buys, and sells. Original transaction amounts and currencies are
+preserved, and each transaction includes an amount converted to the reporting
+currency using rates for its transaction date. The tool does not add
+transaction-type, category, or column filters, and the endpoint returns all
+matching transactions without pagination.
+
+## Categories tool
+
+`get_categories` retrieves available transaction categories from the backend.
+Its `transaction_type` parameter accepts `expense` or `income` and defaults to
+`expense`. The response contains each category's ID, name (`category`), and
+type, ordered alphabetically. Use a returned ID when specifying a category in
+a transaction workflow.
 
 ## Open WebUI integration
 
@@ -65,8 +77,9 @@ network must already exist before starting the bridge.
 
 From the repository root, copy `mcp-server/.env.example` to `.env` and set
 `BUDGETMANAGER_API_TOKEN` to the BudgetManager user's DRF token. The existing
-root `.gitignore` ignores `.env`. The token is required for `get_transactions`;
-do not commit it or log it.
+root `.gitignore` ignores `.env`. The token is required for backend-backed
+tools such as `get_transactions` and `get_categories`; do not commit it or log
+it.
 
 `budgetmanager_mcp.auth.backend_auth_headers` creates the DRF token header and
 raises an error if no token is configured. The `ping` tool does not require the
