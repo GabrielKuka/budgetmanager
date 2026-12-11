@@ -11,6 +11,8 @@ REQUEST_TIMEOUT_SECONDS = 10.0
 TRANSACTIONS_PATH = "/transactions/get_transactions"
 CurrencyCode = Literal["USD", "EUR", "GBP", "BGN", "ALL", "CHF"]
 CURRENCY_CONVERT_PATH = "/currencies/convert"
+ACCOUNTS_PATH = "/accounts/"
+ACCOUNT_OVERVIEW_PATH = "/accounts"
 CATEGORY_PATHS = {
     "income": "/transactions/incomecategories",
     "expense": "/transactions/expensecategories",
@@ -99,6 +101,47 @@ async def fetch_currency_conversion(
     payload = await _get_backend_json(
         settings,
         path,
+        transport=transport,
+    )
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            "BudgetManager backend returned an unexpected response format."
+        )
+
+    return payload
+
+
+async def fetch_accounts(
+    settings: Settings,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[dict[str, Any]]:
+    payload = await _get_backend_json(
+        settings,
+        ACCOUNTS_PATH,
+        transport=transport,
+    )
+    if not isinstance(payload, list) or not all(
+        isinstance(account, dict) for account in payload
+    ):
+        raise RuntimeError(
+            "BudgetManager backend returned an unexpected response format."
+        )
+
+    return payload
+
+
+async def fetch_account_overview(
+    settings: Settings,
+    account_id: int,
+    reporting_currency: CurrencyCode = "EUR",
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    payload = await _get_backend_json(
+        settings,
+        f"{ACCOUNT_OVERVIEW_PATH}/{account_id}/overview",
+        params={"currency": reporting_currency},
         transport=transport,
     )
     if not isinstance(payload, dict):

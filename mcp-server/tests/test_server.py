@@ -9,12 +9,16 @@ import httpx
 
 from budgetmanager_mcp.auth import backend_auth_headers
 from budgetmanager_mcp.backend_client import (
+    fetch_account_overview,
+    fetch_accounts,
     fetch_currency_conversion,
     fetch_transactions,
     resolve_transaction_dates,
 )
 from budgetmanager_mcp.config import Settings
 from budgetmanager_mcp.server import mcp
+from budgetmanager_mcp.tools.get_account_overview import get_account_overview
+from budgetmanager_mcp.tools.list_accounts import list_accounts
 
 
 class BackendAuthTests(unittest.TestCase):
@@ -55,6 +59,64 @@ class TransactionDateTests(unittest.TestCase):
 
 
 class BackendClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fetches_user_accounts(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.path, "/accounts/")
+            self.assertEqual(
+                request.headers["Authorization"], "Token test-token"
+            )
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "id": 7,
+                        "name": "Checking",
+                        "type": 0,
+                        "type_display": "Bank Account",
+                        "deleted": False,
+                    }
+                ],
+            )
+
+        result = await fetch_accounts(
+            settings,
+            transport=httpx.MockTransport(handler),
+        )
+        self.assertEqual(result[0]["id"], 7)
+
+    async def test_fetches_account_overview_in_reporting_currency(
+        self,
+    ) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.path, "/accounts/7/overview")
+            self.assertEqual(request.url.params["currency"], "GBP")
+            self.assertEqual(
+                request.headers["Authorization"], "Token test-token"
+            )
+            return httpx.Response(200, json={"account": {"id": 7}})
+
+        result = await fetch_account_overview(
+            settings,
+            7,
+            "GBP",
+            transport=httpx.MockTransport(handler),
+        )
+        self.assertEqual(result, {"account": {"id": 7}})
+
     async def test_converts_currency_using_backend_endpoint(self) -> None:
         settings = Settings(
             server_host="127.0.0.1",
@@ -166,6 +228,90 @@ class BackendClientTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DummyToolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_list_accounts_excludes_soft_deleted_accounts(self) -> None:
+        accounts = [
+            {
+                "id": 7,
+                "name": "Checking",
+                "type": 0,
+                "type_display": "Bank Account",
+                "deleted": False,
+            },
+            {
+                "id": 8,
+                "name": "Old account",
+                "type": 0,
+                "type_display": "Bank Account",
+                "deleted": True,
+            },
+        ]
+        with (
+            patch(
+                "budgetmanager_mcp.tools.list_accounts.load_settings",
+                return_value=Settings(
+                    server_host="127.0.0.1",
+                    server_port=8003,
+                    backend_api_base_url="http://backend:8001",
+                    backend_api_token="test-token",
+                ),
+            ),
+            patch(
+                "budgetmanager_mcp.tools.list_accounts.fetch_accounts",
+                AsyncMock(return_value=accounts),
+            ),
+        ):
+            result = await list_accounts()
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "id": 7,
+                    "name": "Checking",
+                    "type": 0,
+                    "type_display": "Bank Account",
+                }
+            ],
+        )
+
+    async def test_get_account_overview_forwards_currency(self) -> None:
+        settings = Settings(
+            server_host="127.0.0.1",
+            server_port=8003,
+            backend_api_base_url="http://backend:8001",
+            backend_api_token="test-token",
+        )
+        overview_mock = AsyncMock(return_value={"account": {"id": 7}})
+        with (
+            patch(
+                "budgetmanager_mcp.tools.get_account_overview.load_settings",
+                return_value=settings,
+            ),
+            patch(
+                "budgetmanager_mcp.tools.get_account_overview.fetch_account_overview",
+                overview_mock,
+            ),
+        ):
+            result = await get_account_overview(7, "GBP")
+
+        self.assertEqual(result, {"account": {"id": 7}})
+        overview_mock.assert_awaited_once_with(settings, 7, "GBP")
+
+    async def test_account_overview_schema_defaults_to_eur(self) -> None:
+        async with Client(mcp) as client:
+            tools = await client.list_tools()
+            tool = next(
+                tool for tool in tools if tool.name == "get_account_overview"
+            )
+            currency_schema = tool.inputSchema["properties"][
+                "reporting_currency"
+            ]
+            self.assertEqual(currency_schema["default"], "EUR")
+            self.assertCountEqual(
+                currency_schema["enum"],
+                ["USD", "EUR", "GBP", "BGN", "ALL", "CHF"],
+            )
+
     async def test_currency_conversion_tool_forwards_arguments(self) -> None:
         settings = Settings(
             server_host="127.0.0.1",
@@ -301,8 +447,10 @@ class DummyToolTests(unittest.IsolatedAsyncioTestCase):
                 [tool.name for tool in tools],
                 [
                     "convert_currency",
+                    "get_account_overview",
                     "get_categories",
                     "get_transactions",
+                    "list_accounts",
                     "ping",
                 ],
             )

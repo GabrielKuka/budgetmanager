@@ -64,6 +64,14 @@ and `to_currency`; currency codes are limited to `USD`, `EUR`, `GBP`, `BGN`,
 `ALL`, and `CHF`. It does not accept a historical date. For transaction-date
 conversions, use `get_transactions` with `reporting_currency`.
 
+## Account tools
+
+`list_accounts` lists the authenticated user's active accounts with their IDs,
+names, and types. Soft-deleted accounts are excluded. Use an account ID with
+`get_account_overview` to retrieve its balances, holdings, and allocations.
+The overview accepts `reporting_currency` (default `EUR`) and converts its
+monetary values to that currency.
+
 ## Open WebUI integration
 
 The `mcp-openapi-bridge` service runs MCPO and translates the MCP tool interface
@@ -86,8 +94,8 @@ network must already exist before starting the bridge.
 From the repository root, copy `mcp-server/.env.example` to `.env` and set
 `BUDGETMANAGER_API_TOKEN` to the BudgetManager user's DRF token. The existing
 root `.gitignore` ignores `.env`. The token is required for backend-backed
-tools such as `get_transactions`, `get_categories`, and `convert_currency`; do
-not commit it or log it.
+tools such as `get_transactions`, `get_categories`, `convert_currency`,
+`list_accounts`, and `get_account_overview`; do not commit it or log it.
 
 `budgetmanager_mcp.auth.backend_auth_headers` creates the DRF token header and
 raises an error if no token is configured. The `ping` tool does not require the
